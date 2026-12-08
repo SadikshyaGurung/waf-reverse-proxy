@@ -1,6 +1,19 @@
 import re
-from flask import Flask, request, Response
 import requests
+from flask import Flask, request, Response
+from urllib.parse import unquote_plus
+from urllib.parse import unquote_plus
+
+def normalize_payload(data, max_decodings=3):
+    for _ in range(max_decodings):
+        decoded = unquote_plus(data)
+
+        if decoded == data:
+            break
+
+        data = decoded
+
+    return data
 
 app = Flask(__name__)
 
@@ -32,16 +45,23 @@ def inspect_payload(data_str):
                 return attack_type
     return None
 
-@app.route('/', defaults={'path': ''}, methods=['GET', 'POST', 'PUT', 'DELETE'])
-@app.route('/<path:path>', methods=['GET', 'POST', 'PUT', 'DELETE'])
+@app.route('/', defaults={'path': ''},
+           methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+           provide_automatic_options=False)
+
+@app.route('/<path:path>',
+           methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+           provide_automatic_options=False)
 def waf_middleware(path):
-    # 1. Collect incoming payload (URL query params + POST body)
     query_string = request.query_string.decode('utf-8', errors='ignore')
     body_data = request.get_data().decode('utf-8', errors='ignore')
-    combined_payload = f"{query_string} {body_data}"
 
-    # 2. Inspect payload using WAF engine
-    detected_attack = inspect_payload(combined_payload)
+    decoded_query = normalize_payload(query_string)
+    decoded_body = normalize_payload(body_data)
+
+    combined_payload = f"{decoded_query} {decoded_body}"
+
+    detected_attack = inspect_payload(combined_payload) 
     
     if detected_attack:
         print(f"[!] [WAF BLOCK] Detected {detected_attack} attempt from {request.remote_addr}")
@@ -52,7 +72,13 @@ def waf_middleware(path):
 
     # 3. Forward clean traffic to Backend Server
     backend_req_url = f"{BACKEND_URL}/{path}"
-    print(f"[+] [WAF PASS] Forwarding clean request to: {backend_req_url}")
+    print(f"[DEBUG] Incoming query: {request.query_string}")
+    print(f"[DEBUG] Backend URL: {backend_req_url}")
+
+    if request.query_string:
+     query_string = request.query_string.decode("latin-1")
+     backend_req_url = f"{backend_req_url}?{query_string}"
+     print(f"[+] [WAF PASS] Forwarding clean request to: {backend_req_url}")
     
     try:
         resp = requests.request(
@@ -63,7 +89,30 @@ def waf_middleware(path):
             cookies=request.cookies,
             allow_redirects=False
         )
-        return Response(resp.content, resp.status_code, resp.headers.items())
+        excluded_headers = {
+        'content-length',
+        'transfer-encoding',
+        'connection',
+        'keep-alive',
+        'proxy-authenticate',
+        'proxy-authorization',
+        'te',
+        'trailers',
+        'upgrade',
+         'content-encoding'
+         }
+
+        response_headers = [
+         (name, value)
+         for name, value in resp.headers.items()
+         if name.lower() not in excluded_headers
+         ]
+
+        return Response(
+         resp.content,
+         status=resp.status_code,
+         headers=response_headers
+         )   
     except requests.exceptions.ConnectionError:
         return Response("<h1>502 Bad Gateway</h1><p>Backend application unreachable.</p>", status=502)
 
