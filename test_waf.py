@@ -62,6 +62,39 @@ class WAFTests(unittest.TestCase):
             )
 
             self.assertEqual(response.status_code, 200)
+    
+    def test_json_body_xss_detection(self):
+        response = self.client.patch(
+            "/profile/1",
+            json={"name": "<script>alert(1)</script>"}
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_url_encoded_form_xss_detection(self):
+        response = self.client.post(
+            "/login",
+            data={"username": "<script>alert(1)</script>"}
+        )
+        self.assertEqual(response.status_code, 403)
+
+    @patch("waf_proxy.requests.request")
+    def test_json_plus_character_preserved(self, mock_request):
+        mock_response = Mock()
+        mock_response.content = b"OK"
+        mock_response.status_code = 200
+        mock_response.headers = {"Content-Type": "text/plain"}
+        mock_request.return_value = mock_response
+
+        response = self.client.patch(
+            "/profile/1",
+            json={"value": "C++"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        forwarded_body = mock_request.call_args.kwargs["data"]
+        self.assertIn(b"C++", forwarded_body)
+
 
 
 if __name__ == "__main__":
