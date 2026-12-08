@@ -71,25 +71,33 @@ def get_inspectable_payload():
 
     elif content_type == "application/x-www-form-urlencoded":
         request.get_data()
-        for key, value in request.form.items():
-            body_parts.append(
-                normalize_payload(key, plus_as_space=True)
-            )
-            body_parts.append(
-                normalize_payload(value, plus_as_space=True)
-            )
+
+        for key, value in request.form.items(multi=True):
+         body_parts.append(
+            normalize_payload(key, plus_as_space=True)
+          )
+        body_parts.append(
+            normalize_payload(value, plus_as_space=True)
+          )
 
     elif content_type == "multipart/form-data":
-        request.get_data()
+      request.get_data()
 
-        for key, value in request.form.items():
-            body_parts.append(key)
-            body_parts.append(value)
+      for key, value in request.form.items(multi=True):
+        body_parts.append(
+            normalize_payload(key, plus_as_space=True)
+        )
+        body_parts.append(
+            normalize_payload(value, plus_as_space=True)
+        )
 
-        for key, uploaded_file in request.files.items():
-            body_parts.append(key)
-            body_parts.append(uploaded_file.filename or "")
-
+      for key, uploaded_file in request.files.items(multi=True):
+        body_parts.append(
+            normalize_payload(key, plus_as_space=True)
+        )
+        body_parts.append(
+            normalize_payload(uploaded_file.filename or "")
+        )
     else:
         raw_body = request.get_data().decode(
             "utf-8", errors="replace"
@@ -105,9 +113,10 @@ BACKEND_URL = "http://127.0.0.1:8000"
 # Signature-based detection patterns (Regex)
 SECURITY_RULES = {
     "SQL Injection (SQLi)": [
-        r"(\%27)|(\')|(\-\-)|(\%23)|(#)",
-        r"(?i)\b(SELECT|INSERT|UPDATE|DELETE|DROP|UNION|OR|AND)\b",
-    ],
+    r"(\%27)|(\')|(\-\-)|(\%23)|(#)",
+    r"(?i)\b(SELECT|INSERT|UPDATE|DELETE|DROP|UNION)\b",
+    r"(?i)\b(OR|AND)\b\s+['\"]?\w+['\"]?\s*=\s*['\"]?\w+['\"]?",
+    ],   
     "Cross-Site Scripting (XSS)": [
         r"(?i)<script.*?>.*?</script>",
         r"(?i)javascript\s*:",
